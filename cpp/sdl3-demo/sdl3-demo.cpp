@@ -5,6 +5,10 @@
 #include <SDL3/SDL_main.h>
 #include <SDL3_image/SDL_image.h>
 #include "sdl3-demo.h"
+#include "animation.hpp"
+
+#include <string>
+#include <vector>
 
 using namespace std;
 
@@ -18,26 +22,59 @@ struct SDLState {
   int logicalH = 360;
 };
 
-struct SDLAssets {
-  SDL_Texture* idleTexture = nullptr;
-};
-
 // Game Constants
 constexpr float PLAYER_X_SPEED = 2.0f;
 constexpr float PLAYER_Y_SPEED = 1.0f;
 constexpr float spriteSize = 32.0f;
 
+const int animPlayerIdle_ = 0;
+
 // Function declarations
 int initialize(SDLState& state);
 void cleanup(SDLState &state);
-void cleanupAssets(SDLAssets& assets);
+
+class Resources {
+public:
+  void load(SDLState& state) {
+    // Load player animations
+    playerAnimations_.resize(5);
+    playerAnimations_[0] = Animation(8, 1.6f); // Idle animation with 8 frames and 1.6 seconds length
+
+    textureIdle = LoadTexture(state, "assets/idle.png");
+  };
+
+  SDL_Texture* LoadTexture(SDLState& state, const std::string& filePath) {
+    SDL_Texture* texture = IMG_LoadTexture(state.renderer, filePath.c_str());
+    if (!texture) {
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "IMG_LoadTexture Error", SDL_GetError(), nullptr);
+      return nullptr;
+    }
+
+    SDL_SetTextureScaleMode(texture, SDL_ScaleMode::SDL_SCALEMODE_NEAREST);
+    textures_.push_back(texture);
+    return texture;
+  }
+
+  void unload() {
+    for (SDL_Texture* tex: textures_) {
+      SDL_DestroyTexture(tex);
+    }
+    textures_.clear();
+  }
+
+public:
+  SDL_Texture* textureIdle = nullptr;
+
+private:
+  std::vector<Animation> playerAnimations_;
+  std::vector<SDL_Texture*> textures_;
+};
 
 
 // Main entry point
 int main(int argc, char* argv[])
 {
   SDLState state;
-  SDLAssets assets;
   int result = 0;
 
   if (result = initialize(state) != 0) {
@@ -45,15 +82,8 @@ int main(int argc, char* argv[])
   }
 
   // Load game assets
-  // SDL_Texture - memory residing on the GPU
-  // SDL_Surface - memory residing in the system RAM
-  assets.idleTexture = IMG_LoadTexture(state.renderer, "assets/idle.png");
-  SDL_SetTextureScaleMode(assets.idleTexture, SDL_ScaleMode::SDL_SCALEMODE_NEAREST);
-  if (!assets.idleTexture) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "IMG_LoadTexture Error", SDL_GetError(), nullptr);
-    cleanup(state);
-    return -4;
-  }
+  Resources res;
+  res.load(state);
 
   // setup game data
   const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -61,6 +91,7 @@ int main(int argc, char* argv[])
   float playerPosY = 100.0f;
   const float floor = static_cast<float>(state.logicalH);
   uint64_t prevTime = SDL_GetTicks();
+  bool loopHorizontal = false;
 
   // Main loop
   bool running = true;
@@ -91,12 +122,14 @@ int main(int argc, char* argv[])
     float moveY = 0.0f;
     if (keys[SDL_SCANCODE_A]) {
       moveX -= 50.0f;
+      loopHorizontal = true;
     }
     if (keys[SDL_SCANCODE_D]) {
       moveX += 50.0f;
+      loopHorizontal = false;
     }
     if (keys[SDL_SCANCODE_SPACE]) {
-      moveY -= 50.0f;
+      moveY -= 75.0f;
     }
     else {
       moveY = 75.0f;
@@ -120,7 +153,8 @@ int main(int argc, char* argv[])
       .h = spriteSize
     }; // x, y, width, height
 
-    SDL_RenderTexture(state.renderer, assets.idleTexture, &playerSpriteRect, &playerDstRect);
+    //SDL_RenderTexture(state.renderer, assets.idleTexture, &playerSpriteRect, &playerDstRect);
+    SDL_RenderTextureRotated(state.renderer, res.textureIdle, &playerSpriteRect, &playerDstRect, 0, nullptr, loopHorizontal ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
 
     // Swap buffers and present
     SDL_RenderPresent(state.renderer);
@@ -128,8 +162,7 @@ int main(int argc, char* argv[])
     prevTime = nowTime;
   }
 
-  cleanupAssets(assets);
-  cleanup(state);
+  res.unload();
   return 0;
 }
 
@@ -164,8 +197,4 @@ void cleanup(SDLState& state) {
   SDL_DestroyWindow(state.window);
   SDL_DestroyRenderer(state.renderer);
   SDL_Quit();
-}
-
-void cleanupAssets(SDLAssets &assets) {
-  SDL_DestroyTexture(assets.idleTexture);
 }
